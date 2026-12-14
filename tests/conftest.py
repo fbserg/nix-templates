@@ -13,15 +13,22 @@ NIX_TEMPLATES = "/work/nix-templates"
 
 
 class Sandbox:
-    def __init__(self, path, config, template, *, cold_root=None):
+    def __init__(self, path, config, template, *, cold_root=None, nix_dir=True):
         self.path = path
         self.config = config
         self.template = template
         self.cold_root = cold_root
+        self.nix_dir = nix_dir
         self.home = path / "home"
         self.project = path / "project"
         for directory in (self.home, self.project, path / "nix"):
             directory.mkdir()
+        if not nix_dir:
+            # A writable root without /nix, as in a minimal root container.
+            assert cold_root, "Only cold bootstrap may start without /nix"
+            shutil.copytree(cold_root, path / "root", symlinks=True)
+            subprocess.run(["chmod", "-R", "u+w", str(path / "root")], check=True)
+            (path / "root/nix").rmdir()
         self.guest_project = "/work/project with spaces"
         self.guest_home = "/root" if cold_root else "/home/user with spaces ' $HOME"
 
@@ -48,9 +55,13 @@ class Sandbox:
         if self.cold_root:
             # NOTE: Nix as uid 0 assumes root capabilities; bwrap drops them.
             command.extend(["--cap-add", "ALL"])
-            command.extend(["--ro-bind", self.cold_root, "/"])
+            if self.nix_dir:
+                command.extend(["--ro-bind", self.cold_root, "/"])
+            else:
+                command.extend(["--bind", str(self.path / "root"), "/"])
             command.extend(["--ro-bind", "/etc/resolv.conf", "/etc/resolv.conf"])
-        command.extend(["--bind", str(self.path / "nix"), "/nix"])
+        if self.nix_dir:
+            command.extend(["--bind", str(self.path / "nix"), "/nix"])
         if not self.cold_root:
             for store_path in (
                 (Path(config["closure"]) / "store-paths").read_text().splitlines()

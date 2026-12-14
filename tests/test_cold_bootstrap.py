@@ -52,10 +52,11 @@ def test_bootstrap_from_empty_nix_then_resume_offline(
         "bun --eval 'console.log(JSON.stringify({phase: process.env.SANDBOX_LIFECYCLE, answer: 6 * 7}))' >> ready.jsonl"
     ]
     taskfile_path.write_text(yaml.safe_dump(taskfile))
+    nix = 'test -z "$(ls -A /nix)"' if nix_dir else "test ! -e /nix"
     sandbox.run(
         "bash",
         "-ec",
-        'test ! -e /nix || test -z "$(ls -A /nix)"; ! command -v nix; ! command -v task; ! command -v direnv',
+        f"{nix}; ! command -v nix; ! command -v task; ! command -v direnv; ! command -v sudo",
     )
     sandbox.run("bash", ".agents/setup", network=True, timeout=600)
     sandbox.run("bash", ".agents/resume")
